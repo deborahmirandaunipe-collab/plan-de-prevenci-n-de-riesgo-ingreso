@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <title>Protocolo de Ingreso a Aulas</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: #1a1a2e; display: flex; flex-direction: column; align-items: center; padding: 10px; font-family: 'Segoe UI', Arial, sans-serif; }
+    h1 { color: #ecf0f1; font-size: 17px; margin-bottom: 8px; }
+    #controls { display: flex; gap: 10px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; justify-content: center; }
+    button { padding: 8px 20px; font-size: 13px; font-weight: bold; border: none; border-radius: 6px; cursor: pointer; }
+    #btnStart { background: #27ae60; color: white; }
+    #btnStart:disabled { background: #555; cursor: not-allowed; }
+    #btnReset { background: #2980b9; color: white; }
+    #statusBar { color: #ecf0f1; font-size: 12px; background: rgba(255,255,255,0.1); padding: 6px 14px; border-radius: 6px; min-width: 320px; text-align: center; }
+    canvas { border-radius: 8px; box-shadow: 0 4px 24px rgba(0,0,0,0.6); }
+  </style>
+</head>
+<body>
+<h1>Protocolo de Ingreso a Aulas — Escuela</h1>
+<div id="controls">
+  <button id="btnStart">▶ Iniciar Ingreso</button>
+  <button id="btnReset">↺ Reiniciar</button>
+  <div id="statusBar">🚩 Formación — Izamiento de bandera</div>
+</div>
+<canvas id="c"></canvas>
+
+<script>
+// ═══════════════════════════════════════════════════════════
+// CANVAS
+// ═══════════════════════════════════════════════════════════
+const W = 970, H = 700;
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+cv.width = W; cv.height = H;
+
+// ═══════════════════════════════════════════════════════════
+// BUILDING ZONES
+// ═══════════════════════════════════════════════════════════
+const LW = { x:8,   y:55, w:128, h:600 }; // Left Wing
+const PT = { x:136, y:55, w:382, h:620 }; // Patio
+const PB = { x:518, y:55, w:158, h:490 }; // Right Planta Baja
+const PA = { x:676, y:55, w:162, h:620 }; // Right Planta Alta
+
+// ═══════════════════════════════════════════════════════════
+// ROOMS  (dX/dY = door position)
+// ═══════════════════════════════════════════════════════════
+const ROOMS = {
+  // Left Wing — door at right wall (x=136)
+  aula10:      { name:'Aula 10',           x:8,   y:55,  w:128, h:75,  dX:136, dY:92  },
+  cocina:      { name:'Cocina',             x:8,   y:130, w:128, h:55,  dX:136, dY:157 },
+  aula11:      { name:'Aula 11',           x:8,   y:185, w:128, h:85,  dX:136, dY:227 },
+  preceptB:    { name:'Preceptoría',        x:8,   y:270, w:128, h:50,  dX:136, dY:295 },
+  aula12:      { name:'Aula 12',           x:8,   y:320, w:128, h:85,  dX:136, dY:362 },
+  aula13:      { name:'Aula 13',           x:8,   y:405, w:128, h:85,  dX:136, dY:447 },
+  aula14:      { name:'Aula 14',           x:8,   y:490, w:128, h:75,  dX:136, dY:527 },
+  aula15:      { name:'Aula 15',           x:8,   y:565, w:128, h:75,  dX:136, dY:602 },
+  // Right PB — door at left wall (x=518)
+  aula8:       { name:'Aula 8',            x:518, y:55,  w:158, h:78,  dX:518, dY:94  },
+  aula9:       { name:'Aula 9',            x:518, y:133, w:158, h:78,  dX:518, dY:172 },
+  secretaria:  { name:'Secretaría',         x:518, y:211, w:158, h:65,  dX:518, dY:243 },
+  entrada:     { name:'Entrada\nPrincipal', x:518, y:276, w:158, h:90,  dX:null,dY:null },
+  aula16:      { name:'Aula 16',           x:518, y:366, w:158, h:95,  dX:518, dY:413 },
+  laboratorio: { name:'Laboratorio',        x:518, y:461, w:158, h:79,  dX:518, dY:500 },
+  // Right PA — door at left wall (x=676)
+  aula7:       { name:'Aula 7',            x:676, y:55,  w:162, h:78,  dX:676, dY:94  },
+  aula6:       { name:'Aula 6',            x:676, y:133, w:162, h:78,  dX:676, dY:172 },
+  aula5:       { name:'Aula 5',            x:676, y:211, w:162, h:78,  dX:676, dY:250 },
+  aula4:       { name:'Aula 4',            x:676, y:289, w:162, h:78,  dX:676, dY:328 },
+  aula3:       { name:'Aula 3',            x:676, y:367, w:162, h:78,  dX:676, dY:406 },
+  aula2:       { name:'Aula 2',            x:676, y:445, w:162, h:78,  dX:676, dY:484 },
+  preceptA:    { name:'Preceptoría',        x:676, y:523, w:162, h:45,  dX:676, dY:545 },
+  aula1:       { name:'Aula 1',            x:676, y:568, w:162, h:82,  dX:676, dY:609 },
+};
+
+// Fila → destination room
+const DEST = {
+  1:'aula16', 2:'aula1',  3:'aula2',  4:'aula3',
+  5:'aula4',  6:'aula5',  7:'aula9',  8:'aula8',
+  9:'aula15', 10:'aula14', 11:'aula13', 12:'aula12'
+};
+
+// ═══════════════════════════════════════════════════════════
+// FORMATION LAYOUT
+// ═══════════════════════════════════════════════════════════
+const PER_ROW = 5; // students per fila
+
+// 6 columns, shared by both blocks (rows 1-6 and 7-12 use same x)
+const COL_X = {};
+for (let f = 1; f <= 6;  f++) COL_X[f] = 490 - (f - 1) * 64;
+for (let f = 7; f <= 12; f++) COL_X[f] = COL_X[f - 6];
+
+// UPPER BLOCK — rows 7-12 (teacher BELOW students)
+const UB_Y   = [100, 133, 166, 199, 232]; // student idx 0(top) → 4(bottom)
+const UB_T_Y = 260;                        // teacher y (below students)
+
+// LOWER BLOCK — rows 1-6 (teacher ABOVE students)
+const LB_T_Y = 318;                        // teacher y (above students)
+const LB_Y   = [346, 379, 412, 445, 478]; // student idx 0(top) → 4(bottom)
+
+// Staff fixed positions
+const EC_DEFS = [
+  { x:310, y:290, lbl:'Ec1' },
+  { x:432, y:290, lbl:'Ec2' },
+];
+const PR_DEFS = [
+  { x:362, y:76, lbl:'Pr4' }, { x:426, y:76, lbl:'Pr5' }, { x:490, y:76, lbl:'Pr6' },
+  { x:200, y:508, lbl:'Pr1' },{ x:280, y:508, lbl:'Pr2' },{ x:360, y:508, lbl:'Pr3' },
+];
+
+// ═══════════════════════════════════════════════════════════
+// COLORS
+// ═══════════════════════════════════════════════════════════
+const COL = {
+  student: '#e74c3c',   // red
+  teacher: '#f1c40f',   // yellow
+  ec:      '#27ae60',   // green
+  pr:      '#85c1e9',   // light blue
+  arrived: '#2ecc71',   // bright green
+};
+
+// ═══════════════════════════════════════════════════════════
+// TIMING
+// ═══════════════════════════════════════════════════════════
+const STAGGER     = 22;  // frames between consecutive students in a fila
+const ROW_DELAY   = 90;  // frames between fila starts
+const GROUP2_WAIT = 180; // frames to wait after G1 finishes
+
+// ═══════════════════════════════════════════════════════════
+// WAYPOINTS
+// ═══════════════════════════════════════════════════════════
+const PATIO_RIGHT = 512; // right edge of patio (before PB wall)
+const STAIR_Y     = 638; // staircase level (below laboratorio)
+const STAIR_PA_X  = 682; // x inside PA at staircase entry
+
+const IS_PA   = new Set([2, 3, 4, 5, 6]);
+const IS_LEFT = new Set([9, 10, 11, 12]);
+
+function makeWaypoints(fila) {
+  const r  = ROOMS[DEST[fila]];
+  const cx = COL_X[fila];
+
+  if (IS_LEFT.has(fila)) {
+    // Upper block left-bound: move down to door y then exit left
+    return [
+      { x: cx,        y: r.dY      },
+      { x: r.dX + 7,  y: r.dY      },
+    ];
+  }
+
+  if (IS_PA.has(fila)) {
+    // Lower block → Planta Alta via staircase at bottom
+    const gatherY = LB_Y[4] + 20; // below lower block
+    return [
+      { x: cx,          y: gatherY  }, // gather below lower block
+      { x: PATIO_RIGHT, y: gatherY  }, // move right
+      { x: PATIO_RIGHT, y: STAIR_Y  }, // move down to staircase
+      { x: STAIR_PA_X,  y: STAIR_Y  }, // enter PA staircase
+      { x: STAIR_PA_X,  y: r.dY     }, // climb/descend to room level
+      { x: r.dX + 7,    y: r.dY     }, // enter room
+    ];
+  }
+
+  // PB right rooms (aula16, aula9, aula8): move to door y then right
+  return [
+    { x: cx,          y: r.dY  },
+    { x: PATIO_RIGHT, y: r.dY  },
+    { x: r.dX + 7,    y: r.dY  },
+  ];
+}
+
+// ═══════════════════════════════════════════════════════════
+// STAGGER DELAY per person
+// ═══════════════════════════════════════════════════════════
+function getDelay(fila, idx) {
+  if (idx === PER_ROW) return (PER_ROW + 1) * STAGGER; // teacher always last
+  if (IS_LEFT.has(fila)) {
+    // Filas 9-12: caminan hacia abajo → idx=4 (abajo) arranca primero
+    return (PER_ROW - 1 - idx) * STAGGER;
+  }
+  if (fila >= 7) {
+    // Filas 7-8: idx=0 (arriba) arranca primero
+    return idx * STAGGER;
+  }
+  // Bloque inferior 1-6: idx=4 (abajo) arranca primero
+  return (PER_ROW - 1 - idx) * STAGGER;
+}
+
+// ═══════════════════════════════════════════════════════════
+// PERSON CLASS
+// ═══════════════════════════════════════════════════════════
+class Person {
+  constructor(x, y, fila, idx, role, lbl) {
+    this.x = x; this.y = y;
+    this.ox = x; this.oy = y;
+    this.fila = fila; this.idx = idx;
+    this.role = role; this.lbl = lbl;
+    this.state = 'idle'; // idle | waiting | moving | arrived
+    this.waypoints = []; this.wpIdx = 0; this.waitFrames = 0;
+    this.speed = role === 'teacher' ? 1.2 : 1.4 + Math.random() * 0.3;
+  }
+
+  reset() {
+    this.x = this.ox; this.y = this.oy;
+    this.state = 'idle'; this.wpIdx = 0; this.waitFrames = 0; this.waypoints = [];
+  }
+
+  trigger(wps, delay) {
+    this.waypoints = wps.map(w => ({ ...w }));
+    this.wpIdx = 0;
+    this.waitFrames = delay;
+    this.state = delay > 0 ? 'waiting' : 'moving';
+  }
+
+  update() {
+    if (this.state === 'waiting') {
+      if (--this.waitFrames <= 0) this.state = 'moving';
+      return;
+    }
+    if (this.state !== 'moving') return;
+    if (this.wpIdx >= this.waypoints.length) { this.state = 'arrived'; return; }
+    const wp = this.waypoints[this.wpIdx];
+    const dx = wp.x - this.x, dy = wp.y - this.y;
+    const d  = Math.sqrt(dx * dx + dy * dy);
+    if (d < this.speed + 0.5) {
+      this.x = wp.x; this.y = wp.y; this.wpIdx++;
+      if (this.wpIdx >= this.waypoints.length) this.state = 'arrived';
+    } else {
+      this.x += dx / d * this.speed;
+      this.y += dy / d * this.speed;
+    }
+  }
+
+  draw() {
+    const arrived  = this.state === 'arrived';
+    const baseCol  = arrived ? COL.arrived : COL[this.role];
+    const isDark   = (this.role === 'teacher' || this.role === 'pr') && !arrived;
+    const textCol  = isDark ? '#1a1a2e' : '#fff';
+    const r        = this.role === 'ec' ? 14 : this.role === 'teacher' ? 13 : 12;
+    const fontSize = this.role === 'student' ? 10 : 9;
+
+    ctx.fillStyle = baseCol;
+    ctx.beginPath(); ctx.arc(this.x, this.y, r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.lineWidth = 1; ctx.stroke();
+
+    ctx.fillStyle = textCol;
+    ctx.font = `bold ${fontSize}px Arial`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(this.lbl, this.x, this.y);
+  }
+}
+
+// ═══════════════════════════════════════════════════════════
+// SIMULATION STATE
+// ═══════════════════════════════════════════════════════════
+let students = [], staff = [], started = false;
+let g1Started = false, g1Idx = 0;
+let g2Running = false, g2AIdx = 0, g2BDone = false;
+let allDone = false, endTimer = 0, endScene = false;
+
+const G1 = [1, 2, 3, 4, 5, 6];
+const G2 = [7, 8, 9, 10, 11, 12];
+
+const setStatus = msg => document.getElementById('statusBar').textContent = msg;
+const filaAllArrived = f => students.filter(p => p.fila === f).every(p => p.state === 'arrived');
+
+// Devuelve true cuando el profesor completó su primer giro (primer waypoint superado)
+function teacherTurned(fila) {
+  const t = students.find(p => p.fila === fila && p.idx === PER_ROW);
+  return t && t.wpIdx >= 1;
+}
+
+function triggerFila(fila) {
+  const wps = makeWaypoints(fila);
+  students.filter(p => p.fila === fila).forEach(p => p.trigger(wps, getDelay(fila, p.idx)));
+  setStatus(`🚶 Fila ${fila} → ${ROOMS[DEST[fila]].name.replace('\n', ' ')}`);
+}
+
+function init() {
+  students = []; staff = []; started = false;
+  g1Started = false; g1Idx = 0;
+  g2Running = false; g2AIdx = 0; g2BDone = false;
+  allDone = false; endTimer = 0; endScene = false;
+
+  // Upper block: rows 7–12 (teacher below students at UB_T_Y)
+  for (let f = 7; f <= 12; f++) {
+    const cx = COL_X[f];
+    for (let i = 0; i < PER_ROW; i++)
+      students.push(new Person(cx, UB_Y[i], f, i, 'student', String(f)));
+    students.push(new Person(cx, UB_T_Y, f, PER_ROW, 'teacher', `P${f}`));
+  }
+
+  // Lower block: rows 1–6 (teacher above students at LB_T_Y)
+  for (let f = 1; f <= 6; f++) {
+    const cx = COL_X[f];
+    students.push(new Person(cx, LB_T_Y, f, PER_ROW, 'teacher', `P${f}`));
+    for (let i = 0; i < PER_ROW; i++)
+      students.push(new Person(cx, LB_Y[i], f, i, 'student', String(f)));
+  }
+
+  // Equipo de Conducción (green)
+  EC_DEFS.forEach(d => staff.push(new Person(d.x, d.y, 0, -1, 'ec', d.lbl)));
+
+  // Preceptores (light blue)
+  PR_DEFS.forEach(d => staff.push(new Person(d.x, d.y, 0, -1, 'pr', d.lbl)));
+
+  document.getElementById('btnStart').disabled = false;
+  setStatus('🚩 Formación — Izamiento de bandera');
+}
+
+// ═══════════════════════════════════════════════════════════
+// UPDATE
+// ═══════════════════════════════════════════════════════════
+function update() {
+  if (!started) return;
+
+  // ── Grupo 1: fila 1 arranca de inmediato,
+  //    cada siguiente espera que el profesor de la anterior empiece a caminar ──
+  if (!g1Started) {
+    g1Started = true;
+    triggerFila(G1[g1Idx++]); // fila 1
+  } else if (g1Idx < G1.length && teacherTurned(G1[g1Idx - 1])) {
+    triggerFila(G1[g1Idx++]);
+  }
+
+  // ── Grupo 2 ──
+  if (!g2Running && teacherTurned(6)) {
+    g2Running = true;
+    // Filas 7 y 8: secuenciales hacia la derecha
+    triggerFila(7); g2AIdx = 1;
+    // Filas 9-12: casi simultáneas hacia la izquierda (10 frames de offset entre ellas)
+    [9, 10, 11, 12].forEach((f, i) => {
+      const wps = makeWaypoints(f);
+      students.filter(p => p.fila === f)
+              .forEach(p => p.trigger(wps, getDelay(f, p.idx) + i * 10));
+    });
+    g2BDone = true;
+    setStatus('🚶 Grupo 2 — Filas 7-8 derecha · Filas 9-12 izquierda');
+  }
+  // Fila 8 arranca cuando P7 hace su primer giro
+  if (g2Running && g2AIdx === 1 && teacherTurned(7)) {
+    triggerFila(8); g2AIdx = 2;
+  }
+
+  students.forEach(p => p.update());
+
+  // ── All students arrived ──
+  if (!allDone && students.every(p => p.state === 'arrived')) {
+    allDone = true; endTimer = 90;
+    setStatus('✅ Todos en aulas — Personal de conducción reuniéndose');
+  }
+
+  // ── End scene: EC + PR gather ──
+  if (allDone && endTimer > 0 && --endTimer === 0) {
+    endScene = true;
+    const cx = PT.x + PT.w / 2, cy = 290; // gather in center of patio
+    staff.forEach((p, i) => {
+      const a = (i / staff.length) * Math.PI * 2;
+      p.trigger([{ x: cx + Math.cos(a) * 38, y: cy + Math.sin(a) * 38 }], i * 8);
+    });
+  }
+  if (endScene) staff.forEach(p => p.update());
+}
+
+// ═══════════════════════════════════════════════════════════
+// DRAW
+// ═══════════════════════════════════════════════════════════
+function drawRoom(key) {
+  const r = ROOMS[key];
+  const entry = Object.entries(DEST).find(([, d]) => d === key);
+  const hasArrived = entry && students.some(p => p.fila === +entry[0] && p.state === 'arrived');
+
+  ctx.fillStyle = key === 'entrada' ? '#d6eaf8' : hasArrived ? '#d5f5e3' : '#f5f0e8';
+  ctx.strokeStyle = '#95a5a6'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.rect(r.x, r.y, r.w, r.h); ctx.fill(); ctx.stroke();
+
+  ctx.fillStyle = '#2c3e50'; ctx.font = '10px Segoe UI';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  r.name.split('\n').forEach((line, i, arr) => {
+    ctx.fillText(line, r.x + r.w / 2, r.y + r.h / 2 + (i - (arr.length - 1) / 2) * 13);
+  });
+}
+
+function drawFloorPlan() {
+  // Exterior grass
+  ctx.fillStyle = '#7dba69'; ctx.fillRect(0, 0, W, H);
+
+  // Main building slab
+  ctx.fillStyle = '#ecf0f1';
+  ctx.fillRect(LW.x, LW.y, LW.w + PT.w + PB.w, 600);
+
+  // Planta Alta slab
+  ctx.fillStyle = '#dfe6e9';
+  ctx.fillRect(PA.x, PA.y, PA.w, PA.h);
+
+  // Patio floor
+  ctx.fillStyle = '#faf7ed';
+  ctx.fillRect(PT.x, PT.y, PT.w, PT.h);
+
+  // Zone labels
+  ctx.font = 'bold 10px Segoe UI'; ctx.textAlign = 'center';
+  ctx.fillStyle = '#7f8c8d'; ctx.fillText('PLANTA BAJA', PB.x + PB.w / 2, PB.y - 9);
+  ctx.fillStyle = '#636e72'; ctx.fillText('PLANTA ALTA', PA.x + PA.w / 2, PA.y - 9);
+
+  // All rooms
+  ['aula10','cocina','aula11','preceptB','aula12','aula13','aula14','aula15'].forEach(drawRoom);
+  ['aula8','aula9','secretaria','entrada','aula16','laboratorio'].forEach(drawRoom);
+  ['aula7','aula6','aula5','aula4','aula3','aula2','preceptA','aula1'].forEach(drawRoom);
+
+  // Entrada Principal — blue border highlight
+  const ep = ROOMS.entrada;
+  ctx.strokeStyle = '#2980b9'; ctx.lineWidth = 3;
+  ctx.strokeRect(ep.x, ep.y, ep.w, ep.h);
+
+  // Staircase indicator (PB→PA)
+  ctx.fillStyle = '#b2bec3';
+  ctx.fillRect(PA.x, STAIR_Y - 20, 58, 40);
+  ctx.fillStyle = '#636e72'; ctx.font = '8px Segoe UI'; ctx.textAlign = 'center';
+  ctx.fillText('Escalera', PA.x + 29, STAIR_Y);
+
+  // PA dashed border
+  ctx.setLineDash([4, 3]); ctx.strokeStyle = '#95a5a6'; ctx.lineWidth = 1.5;
+  ctx.strokeRect(PA.x, PA.y, PA.w, PA.h); ctx.setLineDash([]);
+
+  // Patio border
+  ctx.strokeStyle = '#bdc3c7'; ctx.lineWidth = 1;
+  ctx.strokeRect(PT.x, PT.y, PT.w, PT.h);
+
+  // Patio label
+  ctx.fillStyle = '#bbb'; ctx.font = 'bold 13px Segoe UI'; ctx.textAlign = 'center';
+  ctx.fillText('PATIO ESCOLAR', PT.x + PT.w / 2, PT.y + 22);
+
+  // Flags
+  [[205, 80], [255, 80]].forEach(([fx, fy]) => {
+    ctx.fillStyle = '#555'; ctx.fillRect(fx, fy, 3, 38);
+    ctx.fillStyle = '#3498db'; ctx.fillRect(fx + 3, fy, 20, 12);
+    ctx.fillStyle = '#27ae60'; ctx.fillRect(fx + 3, fy + 12, 20, 7);
+  });
+
+  // Separator labels for blocks
+  ctx.font = '9px Segoe UI'; ctx.fillStyle = '#aaa'; ctx.textAlign = 'left';
+  ctx.fillText('▲ Bloque 7–12', 140, UB_Y[0] - 6);
+  ctx.fillText('▼ Bloque 1–6',  140, LB_Y[4] + 16);
+
+  // Dashed separator between blocks
+  ctx.setLineDash([3, 4]); ctx.strokeStyle = 'rgba(150,150,150,0.4)'; ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(PT.x + 4, (UB_T_Y + LB_T_Y) / 2);
+  ctx.lineTo(PT.x + PT.w - 4, (UB_T_Y + LB_T_Y) / 2);
+  ctx.stroke(); ctx.setLineDash([]);
+
+  // Green guide path (PA route, visible when running)
+  if (started) {
+    ctx.save();
+    ctx.setLineDash([5, 4]);
+    ctx.strokeStyle = 'rgba(39,174,96,0.5)'; ctx.lineWidth = 2;
+    const gy = LB_Y[4] + 20;
+    ctx.beginPath();
+    ctx.moveTo(PATIO_RIGHT, gy);
+    ctx.lineTo(PATIO_RIGHT, STAIR_Y);
+    ctx.lineTo(STAIR_PA_X, STAIR_Y);
+    ctx.lineTo(STAIR_PA_X, PA.y + 5);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // Fila status indicators — small dot above/below each column
+  for (let f = 1; f <= 12; f++) {
+    const inFila = students.filter(p => p.fila === f);
+    const all = inFila.every(p => p.state === 'arrived');
+    const any = inFila.some(p => p.state === 'moving' || p.state === 'waiting');
+    ctx.fillStyle = all ? '#27ae60' : any ? '#f39c12' : '#7f8c8d';
+    const iy = f >= 7 ? UB_Y[0] - 16 : LB_Y[4] + 16;
+    ctx.beginPath(); ctx.arc(COL_X[f], iy, 5, 0, Math.PI * 2); ctx.fill();
+  }
+
+  // Admin building at bottom
+  ctx.fillStyle = '#ecf0f1';
+  ctx.fillRect(136, 657, 380, 30);
+  ctx.strokeStyle = '#95a5a6'; ctx.lineWidth = 1;
+  ctx.strokeRect(136, 657, 380, 30);
+  ctx.fillStyle = '#7f8c8d'; ctx.font = '9px Segoe UI'; ctx.textAlign = 'center';
+  ctx.fillText('Biblioteca · Sala Informática · Dirección · Vice Dirección', 326, 673);
+
+  // Legend
+  const legend = [
+    { c: COL.student,  t: 'Alumno'         },
+    { c: COL.teacher,  t: 'Profesor (P)'   },
+    { c: COL.ec,       t: 'Eq. Conducción' },
+    { c: COL.pr,       t: 'Preceptor'      },
+    { c: COL.arrived,  t: 'En aula'        },
+    { c: '#f39c12',    t: 'Moviéndose'     },
+  ];
+  let lx = 8;
+  ctx.font = '10px Segoe UI'; ctx.textBaseline = 'middle';
+  legend.forEach(it => {
+    ctx.fillStyle = it.c;
+    ctx.beginPath(); ctx.arc(lx + 5, H - 11, 5, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = 'rgba(0,0,0,0.25)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = '#ccc'; ctx.textAlign = 'left';
+    ctx.fillText(it.t, lx + 13, H - 11);
+    lx += ctx.measureText(it.t).width + 26;
+  });
+}
+
+// ═══════════════════════════════════════════════════════════
+// MAIN LOOP
+// ═══════════════════════════════════════════════════════════
+function render() {
+  ctx.clearRect(0, 0, W, H);
+  drawFloorPlan();
+  students.forEach(p => p.draw());
+  staff.forEach(p => p.draw());
+}
+
+function loop() { update(); render(); requestAnimationFrame(loop); }
+
+// ═══════════════════════════════════════════════════════════
+// CONTROLS
+// ═══════════════════════════════════════════════════════════
+document.getElementById('btnStart').addEventListener('click', () => {
+  started = true;
+  document.getElementById('btnStart').disabled = true;
+});
+document.getElementById('btnReset').addEventListener('click', init);
+
+init();
+loop();
+</script>
+</body>
+</html>
